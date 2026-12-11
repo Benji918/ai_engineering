@@ -15,7 +15,7 @@ from langfuse import get_client, propagate_attributes
 dotenv.load_dotenv()
 
 langfuse_handler = CallbackHandler()
-Human_message = HumanMessage(content="what is the CAPITAL OF GREENLAND?")
+# Human_message = HumanMessage(content="what is the CAPITAL OF GREENLAND?")
 langfuse = get_client()
 search_tool = TavilySearch(max_results=1)
 
@@ -59,7 +59,7 @@ def get_weather(city):
     return {'city': city, 'weather': 'sunny, 22C'}
 
 class Agent:
-    def __init__(self):
+    def __init__(self, checkpointer):
         self.llm = ChatGroq(
         model="qwen/qwen3.8-27b",
         temperature=0.7,
@@ -69,7 +69,7 @@ class Agent:
 
         self.agent = create_agent(model=self.llm, 
                                   tools=[get_weather, search_tool],
-                                  checkpointer=InMemorySaver(),
+                                  checkpointer=checkpointer,
                                   system_prompt="You are a helpful assistant that can answer questions and provide information " \
                                   "using the available tools. For questions requiring current information, use supplied search results " \
                                   "as evidence and cite their source URLs and give short anwsers to the questions asked. If the question is not clear, ask for clarification.")
@@ -120,7 +120,15 @@ class Agent:
 
 
 def main():
-    agent = Agent()
+    db_url = os.getenv("DATABASE_URL")
+    if db_url:
+        with PostgresSaver.from_conn_string(db_url) as checkpointer:
+            checkpointer.setup()
+            agent = Agent(checkpointer=checkpointer)
+            agent.chat_loop()
+
+    checkpointer = InMemorySaver()
+    agent = Agent(checkpointer=checkpointer)
     agent.chat_loop()
 
 
