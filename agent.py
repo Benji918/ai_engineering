@@ -69,7 +69,7 @@ class Agent:
                                   tools=[get_weather, search_tool],
                                   system_prompt="You are a helpful assistant that can answer questions and provide information " \
                                   "using the available tools. For questions requiring current information, use supplied search results " \
-                                  "as evidence and cite their source URLs.")
+                                  "as evidence and cite their source URLs and give short answers to the questions asked. If the question is not clear, ask for clarification.")
 
 
     def chat_loop(self):
