@@ -76,6 +76,7 @@ class Agent:
 
 
     def chat_loop(self):
+        active_session = 'session_1'
         while True:
             user_input = input(
                 'Ask something (type "q" to terminate): ').strip()
@@ -83,6 +84,11 @@ class Agent:
             if user_input.casefold() == 'q':
                 print('Good Luck')
                 break
+            
+            if user_input == 'ch':
+                active_session = 'session_2' if active_session == 'session_1' else 'session_1'
+                print('Done.')
+                continue
 
             prompt = user_input
             if needs_search(user_input):
@@ -96,7 +102,7 @@ class Agent:
             # self.messages.append(HumanMessage(content=prompt))
             config = {
                 'configurable': {
-                    'thread_id': '129921',
+                    'thread_id': active_session,
                 },
                 "callbacks": [langfuse_handler]   
             }
