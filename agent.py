@@ -1,15 +1,17 @@
 import re
-
+from langfuse import get_client, propagate_attributes
 import dotenv
 from langchain_groq import ChatGroq
 from langchain.agents import create_agent
 from langchain_tavily import TavilySearch
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from langfuse.langchain import CallbackHandler
 
 dotenv.load_dotenv()
 
+langfuse_handler = CallbackHandler()
 Human_message = HumanMessage(content="what is the CAPITAL OF GREENLAND?")
-
+langfuse = get_client()
 search_tool = TavilySearch(max_results=1)
 
 CURRENT_INFO_MARKERS = (
@@ -90,7 +92,11 @@ class Agent:
 
             self.messages.append(HumanMessage(content=prompt))
 
-            response = self.agent.invoke({"messages": self.messages})
+            with langfuse.start_as_current_observation(as_type="span", name="langchain-call"):
+                 # Propagate session_id to all observations
+                with propagate_attributes(session_id="129921"):
+                    response = self.agent.invoke({"messages": self.messages}, 
+                                            config={"callbacks": [langfuse_handler]})
 
             self.messages = response['messages']
             print(self.messages[-1].content)
