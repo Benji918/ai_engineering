@@ -11,6 +11,7 @@ from langchain_tavily import TavilySearch
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from langfuse import get_client, propagate_attributes
 from opik import track
+from langchain.agents.middleware import SummarizationMiddleware
 
 dotenv.load_dotenv()
 
@@ -69,6 +70,11 @@ class Agent:
 
         self.agent = create_agent(model=self.llm, 
                                   tools=[get_weather, search_tool],
+                                  middleware=[SummarizationMiddleware( # middleware to summarize the conversation history to avoid exceeding the token limit
+                                    model=self.llm,
+                                    trigger=("tokens", 200),
+                                    keep=("messages", 2)
+                                  )],
                                   checkpointer=checkpointer,
                                   system_prompt="You are a helpful assistant that can answer questions and provide information " \
                                   "using the available tools. For questions requiring current information, use supplied search results " \
