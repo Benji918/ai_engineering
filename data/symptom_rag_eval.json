@@ -1,0 +1,61 @@
+{
+  "name": "symptoms-pdf-rag-eval",
+  "description": "Fifty source-grounded questions covering 50 conditions in symptoms.pdf. Reference answers are evaluation targets, not clinical advice.",
+  "items": [
+    {
+      "input": {"question": "Which symptoms are commonly reported with type 2 diabetes?"},
+      "expected_output": {"answer": "Common symptoms include increased thirst and frequent urination, unexplained weight loss, fatigue, blurred vision, slow-healing sores, tingling or numbness in the hands and feet, and recurrent infections."},
+      "metadata": {"condition": "Type 2 Diabetes", "page": 1}
+    },
+    {
+      "input": {"question": "Does hypertension always cause noticeable symptoms, and what symptoms may appear when it does?"},
+      "expected_output": {"answer": "Hypertension often causes no noticeable symptoms early on. When symptoms occur, they may include persistent headaches, dizziness, blurred or double vision, nosebleeds, shortness of breath, or chest pain."},
+      "metadata": {"condition": "Hypertension", "page": 1}
+    },
+    {
+      "input": {"question": "What symptoms characterize asthma episodes, and what can trigger them?"},
+      "expected_output": {"answer": "Asthma episodes commonly involve wheezing, shortness of breath, chest tightness, and coughing, often at night or early morning. Triggers include allergens, exercise, cold air, and respiratory infections."},
+      "metadata": {"condition": "Asthma", "page": 1}
+    },
+    {
+      "input": {"question": "What symptoms typically occur in deep vein thrombosis?"},
+      "expected_output": {"answer": "Deep vein thrombosis typically causes pain, swelling, warmth, and redness in the affected limb, most often the calf. The pain may feel like cramping or soreness and worsen with walking or standing."},
+      "metadata": {"condition": "Deep Vein Thrombosis", "page": 6}
+    },
+    {
+      "input": {"question": "What symptoms are associated with dengue fever?"},
+      "expected_output": {"answer": "Dengue can cause sudden high fever, severe headache, pain behind the eyes, intense muscle and joint pain, and a rash appearing two to five days after fever begins. Nosebleeds, gum bleeding, or easy bruising may also occur."},
+      "metadata": {"condition": "Dengue Fever", "page": 8}
+    },
+    {
+      "input": {"question": "What signs of dehydration can occur in cholera?"},
+      "expected_output": {"answer": "Cholera can cause profuse watery diarrhea and vomiting, followed by severe dehydration with intense thirst, leg cramps, reduced urination, sunken eyes, and poor skin turgor. Severe cases can include hoarseness, blue-grey skin, and critically low blood pressure."},
+      "metadata": {"condition": "Cholera", "page": 9}
+    },
+    {
+      "input": {"question": "What symptoms can appear in hepatitis A before and during jaundice?"},
+      "expected_output": {"answer": "Hepatitis A can initially cause fatigue, nausea, vomiting, abdominal pain, and low-grade fever. Dark urine and pale stools may appear before jaundice, which causes yellowing of the skin and eyes and may be accompanied by intense itching."},
+      "metadata": {"condition": "Hepatitis A", "page": 9}
+    },
+    {
+      "input": {"question": "What symptoms can develop as cirrhosis progresses?"},
+      "expected_output": {"answer": "As cirrhosis progresses, symptoms may include jaundice, itching, easy bruising, ascites, and confusion or sleep disturbances from hepatic encephalopathy. Fatigue and weakness are common earlier complaints."},
+      "metadata": {"condition": "Cirrhosis", "page": 9}
+    },
+    {
+      "input": {"question": "What pain pattern is described for acute pancreatitis?"},
+      "expected_output": {"answer": "Acute pancreatitis causes severe, persistent upper-abdominal pain that often radiates through to the back. It may worsen after eating, especially fatty foods, and may be partly relieved by leaning forward."},
+      "metadata": {"condition": "Pancreatitis", "page": 9}
+    },
+    {
+      "input": {"question": "How does appendicitis pain typically move over time?"},
+      "expected_output": {"answer": "Appendicitis often begins as diffuse pain around the navel and migrates over hours to the lower-right abdomen, where it becomes localized and severe. Nausea and vomiting commonly follow the onset of pain."},
+      "metadata": {"condition": "Appendicitis", "page": 10}
+    },
+    {
+      "input": {"question": "What symptoms may accompany gallstone-related biliary colic?"},
+      "expected_output": {"answer": "Biliary colic can cause severe, steady pain in the upper-right or central abdomen, sometimes radiating to the right shoulder or back. It often follows fatty meals and may be accompanied by nausea or vomiting."},
+      "metadata": {"condition": "Gallstones", "page": 10}
+    }
+  ]
+}
