@@ -1,35 +1,68 @@
-from annotated_types import doc
+import hashlib
+import json
+import math
+import os
+from functools import lru_cache
+
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer, util
+
+load_dotenv()
+
+from langfuse import get_client
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 from pypdf import PdfReader
-import os
-import hashlib
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from openai import OpenAI
-load_dotenv()
 
-client = OpenAI(
-    api_key=os.getenv('GROQ_API_KEY'),
-    base_url='https://api.groq.com/openai/v1'
-)
+ANSWER_MODEL = os.getenv("RAG_MODEL") or "qwen/qwen3.8-27b"
+JUDGE_MODEL = "qwen/qwen3.8-27b"
+capture_setting = os.getenv("LANGFUSE_CAPTURE_QUERY_AND_RESPONSE", "false")
+if capture_setting.strip().lower() not in {
+    "1",
+    "true",
+    "yes",
+    "0",
+    "false",
+    "no",
+}:
+    raise ValueError(
+        "LANGFUSE_CAPTURE_QUERY_AND_RESPONSE must be true or false."
+    )
+LANGFUSE_CAPTURE_QUERY_AND_RESPONSE = capture_setting.strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
+langfuse = get_client()
 
 model = HuggingFaceEmbeddings(
-    model_name='sentence-transformers/all-MiniLM-L6-v2',
-    encode_kwargs={'normalize_embeddings': True},
+    model_name="sentence-transformers/all-MiniLM-L6-v2",
+    encode_kwargs={"normalize_embeddings": True},
 )
 
 vectorstore = Chroma(
-    collection_name='medical_data',
+    collection_name="medical_data",
     embedding_function=model,
-    persist_directory='./chroma',
-    collection_metadata={'hnsw:space': 'cosine'}
+    persist_directory="./chroma",
+    collection_metadata={"hnsw:space": "cosine"},
 )
 
 
-def llm(query, context):
+@lru_cache(maxsize=1)
+def get_llm_client() -> OpenAI:
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is required to call the RAG models.")
+    return OpenAI(
+        api_key=api_key,
+        base_url="https://api.groq.com/openai/v1",
+    )
+
+
+def llm(query: str, context: str) -> str:
     system_prompt = f'''You are a medical information assistant. Answer the user's question using ONLY
     the provided source documents below.
 
@@ -50,20 +83,51 @@ def llm(query, context):
         {'role': 'user', 'content': query},
     ]
 
-    response = client.chat.completions.create(
-        model='openai/gpt-oss-20b',
-        temperature=0.5,
-        messages=messages
+    generation_input = (
+        {"query": query, "context": context}
+        if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE
+        else {"context_characters": len(context)}
     )
+    with langfuse.start_as_current_observation(
+        as_type="generation",
+        name="medical-answer",
+        model=ANSWER_MODEL,
+        model_parameters={"temperature": 0.5},
+        input=generation_input,
+    ) as generation:
+        response = get_llm_client().chat.completions.create(
+            model=ANSWER_MODEL,
+            temperature=0.5,
+            messages=messages,
+        )
 
-    return response.choices[0].message.content
+        answer = response.choices[0].message.content
+        if answer is None:
+            raise RuntimeError("The answer model returned an empty response.")
+
+        usage_details = {}
+        if response.usage is not None:
+            if response.usage.prompt_tokens is not None:
+                usage_details["input"] = response.usage.prompt_tokens
+            if response.usage.completion_tokens is not None:
+                usage_details["output"] = response.usage.completion_tokens
+        generation.update(
+            output=(
+                {"answer": answer}
+                if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE
+                else {"answer_captured": False}
+            ),
+            usage_details=usage_details or None,
+        )
+    return answer
 
 
 
-def generate_id(docs):
+def generate_id(docs: list[Document]) -> list[str]:
     return [hashlib.md5(doc.page_content.encode()).hexdigest() for doc in docs]
 
-def read_pdf(file_name):
+
+def read_pdf(file_name: str) -> list[Document]:
     docs = []
 
     pdf_reader = PdfReader(file_name)
@@ -71,63 +135,160 @@ def read_pdf(file_name):
         text = page.extract_text()
         if text:
             docs.append(
-                Document(page_content=text, 
-                         metadata={"source": file_name, "page": i + 1}))
+                Document(
+                    page_content=text,
+                    metadata={"source": file_name, "page": i + 1},
+                )
+            )
     return docs
 
 
-
-
-def main():
-    docs = read_pdf("symptoms.pdf")
-    # print(f"Number of documents read: {len(docs)}")
-
+def index_pdf(file_name: str = "symptoms.pdf") -> int:
+    docs = read_pdf(file_name)
     text_splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
         chunk_size=100, chunk_overlap=10
     )
     chunks = text_splitter.split_documents(docs)
-    # print(f"Number of chunks created: {len(chunks)}")
-    # print(f"First chunk content: {chunks[0].page_content[:]}...")  # Print first 200 characters of the first chunk
-    # print(f"Second chunk content: {chunks[1].page_content[:]}...\n\n\n")  # Print first 200 characters of the second chunk
+    vectorstore.add_documents(chunks, ids=generate_id(chunks))
+    return len(chunks)
 
-    id = generate_id(chunks)
-    vectorstore.add_documents(chunks, ids=id)
 
-   
+def retrieve_chunks(query: str, k: int = 2) -> list[tuple[Document, float]]:
+    query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    with langfuse.start_as_current_observation(
+        as_type="retriever",
+        name="medical-chroma-retrieval",
+        input={"query": query} if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE else None,
+        metadata={"query_sha256": query_hash, "top_k": k},
+    ) as retrieval:
+        results = vectorstore.similarity_search_with_score(query, k=k)
+        retrieval.update(
+            output=[
+                {
+                    "content": chunk.page_content,
+                    "source": chunk.metadata.get("source"),
+                    "page": chunk.metadata.get("page"),
+                    "cosine_distance": float(distance),
+                }
+                for chunk, distance in results
+            ]
+        )
+    return [(chunk, float(distance)) for chunk, distance in results]
 
-    all_docs = vectorstore.get()
-    # print(f"Number of documents in vectorstore: {len(all_docs['documents'])}")
-    # print(f"First document in vectorstore: {all_docs['documents'][0]}")
+def format_context(retrieved_chunks: list[tuple[Document, float]]) -> str:
+    parts = []
+    for index, (chunk, distance) in enumerate(retrieved_chunks, start=1):
+        page = chunk.metadata.get("page", "?")
+        parts.append(
+            f"Source {index} | page {page} | cosine distance {distance:.3f}\n"
+            f"{chunk.page_content}"
+        )
+    return "\n".join(parts)
 
-    while True:
-        user_input = input(
-            'Ask something (type "q" to terminate): ').strip().lower()
 
-        if user_input == 'q':
-            print('Good Luck')
-            break
-
-        retrieved_chunks = vectorstore.similarity_search_with_score(user_input, k=2)
-
-        parts = []
-
-        for i, (chunk, score) in enumerate(retrieved_chunks):
-            parts.append(
-                f'Source {i+1} | page {chunk.metadata.get('page', '?')} | cosine similarity {score: .3f} \n {chunk.page_content}'
+def answer_question(
+    query: str, k: int = 2
+) -> tuple[str, list[tuple[Document, float]]]:
+    trace_input = (
+        {"question": query}
+        if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE
+        else {"question_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest()}
+    )
+    with langfuse.start_as_current_observation(
+        as_type="chain",
+        name="medical-rag-query",
+        input=trace_input,
+    ) as trace:
+        retrieved_chunks = retrieve_chunks(query, k=k)
+        answer = llm(query, format_context(retrieved_chunks))
+        trace.update(
+            output=(
+                {"answer": answer}
+                if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE
+                else {"answer_captured": False}
             )
+        )
+    return answer, retrieved_chunks
 
 
-        context = "\n".join(parts)
-        # print(f"Context:\n{context}\n\n\n")
+def judge_response(
+    question: str,
+    answer: str,
+    expected_answer: str,
+    retrieved_chunks: list[tuple[Document, float]],
+) -> dict[str, float | str]:
+    contexts = [chunk.page_content for chunk, _ in retrieved_chunks]
+    judge_prompt = f"""
+Evaluate a medical-reference RAG answer using only the supplied evidence.
+Do not provide medical advice. Return one JSON object with:
+- "faithfulness": number from 0 to 1; fraction of answer claims supported by retrieved context.
+- "accuracy": number from 0 to 1; correctness and coverage compared with the reference answer.
+- "reason": brief explanation for both scores.
+
+Question: {question}
+Reference answer: {expected_answer}
+Retrieved context: {json.dumps(contexts, ensure_ascii=False)}
+Generated answer: {answer}
+"""
+    with langfuse.start_as_current_observation(
+        as_type="evaluator",
+        name="rag-llm-judge",
+        input={
+            "question": question,
+            "answer": answer,
+            "expected_answer": expected_answer,
+            "retrieved_contexts": contexts,
+        },
+    ) as evaluator:
+        response = get_llm_client().chat.completions.create(
+            model=JUDGE_MODEL,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are a strict, evidence-based evaluation judge.",
+                },
+                {"role": "user", "content": judge_prompt},
+            ],
+        )
+        raw_result = response.choices[0].message.content
+        if raw_result is None:
+            raise RuntimeError("The judge model returned an empty response.")
+
+        result = json.loads(raw_result)
+        for metric in ("faithfulness", "accuracy"):
+            value = result.get(metric)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or not 0 <= value <= 1
+            ):
+                raise ValueError(f"Judge returned an invalid {metric} score.")
+        if not isinstance(result.get("reason"), str):
+            raise ValueError("Judge response must include a textual reason.")
+        evaluator.update(output=result)
+    return result
 
 
-        llm_response = llm(user_input, context)
-        print(f"Response:\n{llm_response}\n\n\n")
+def main():
+    try:
+        index_pdf()
 
+        while True:
+            user_input = input(
+                'Ask something (type "q" to terminate): '
+            ).strip()
 
+            if user_input.casefold() == "q":
+                print("Good Luck")
+                break
 
-
-
+            response, _ = answer_question(user_input)
+            print(f"Response:\n{response}\n\n")
+    finally:
+        langfuse.flush()
 
 
 if __name__ == "__main__":
