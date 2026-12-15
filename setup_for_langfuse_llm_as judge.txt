@@ -1,0 +1,49 @@
+import os
+import requests
+
+base_url = os.environ["LANGFUSE_BASE_URL"].rstrip("/")
+
+payload = {
+    "type": "llm_as_judge",
+    "name": "RAG Faithfulness Judge",
+    "modelConfig": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+    },
+    "prompt": [
+        {
+            "role": "system",
+            "content": "Score whether factual claims in the answer are supported by the retrieved context.",
+        },
+        {
+            "role": "user",
+            "content": (
+                "Question: {{question}}\n"
+                "Retrieved contexts: {{contexts}}\n"
+                "Answer: {{answer}}\n"
+                "Return a score from 0 to 1 with concise reasoning."
+            ),
+        },
+    ],
+    "outputDefinition": {
+        "dataType": "NUMERIC",
+        "minValue": 0,
+        "maxValue": 1,
+        "scoreValueInstructions": "Fraction of answer claims supported by retrieved context.",
+        "scoreReasoningInstructions": "Identify unsupported or contradicted claims.",
+    },
+    "variableMapping": [
+        {"variable": "question", "source": "input", "jsonPath": "$.question"},
+        {"variable": "contexts", "source": "output", "jsonPath": "$.retrieved_contexts"},
+        {"variable": "answer", "source": "output", "jsonPath": "$.answer"},
+    ],
+}
+
+response = requests.post(
+    f"{base_url}/api/public/v2/evaluators",
+    auth=(os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"]),
+    json=payload,
+    timeout=30,
+)
+response.raise_for_status()
+print(response.json())
