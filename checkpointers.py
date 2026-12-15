@@ -80,7 +80,7 @@ class Agent:
                                   "using the available tools. For questions requiring current information, use supplied search results " \
                                   "as evidence and cite their source URLs and give short anwsers to the questions asked. If the question is not clear, ask for clarification.")
 
-    @track
+    # @track
     def chat_loop(self):
         active_session = 'session_1'
         while True:
