@@ -17,13 +17,18 @@ from langfuse.openai import AsyncOpenAI
 from openai import RateLimitError
 from ragas.llms import llm_factory
 from ragas.metrics.collections import (
-    AnswerCorrectness,
     ContextPrecision,
     ContextRecall,
-    Faithfulness,
 )
 
-from rag import ANSWER_MODEL, JUDGE_MODEL, answer_question, index_pdf, langfuse
+from rag import (
+    ANSWER_MODEL,
+    JUDGE_MODEL,
+    answer_question,
+    index_pdf,
+    judge_response,
+    langfuse,
+)
 
 ROOT = Path(__file__).resolve().parent
 DATASET_FILE = ROOT / "data" / "symptom_rag_eval.json"
@@ -106,7 +111,7 @@ def create_dataset(items: list[dict[str, Any]]) -> None:
     print(f"Created Langfuse dataset {DATASET_NAME!r} with {len(items)} items.")
 
 
-def create_metrics() -> tuple[Any, Any, Any, Any]:
+def create_metrics() -> tuple[Any, Any]:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is required to run the RAG experiment.")
@@ -123,15 +128,13 @@ def create_metrics() -> tuple[Any, Any, Any, Any]:
         max_tokens=4096,
     )
     return (
-        Faithfulness(llm=ragas_llm),
-        AnswerCorrectness(llm=ragas_llm, weights=[1.0, 0.0]),
         ContextRecall(llm=ragas_llm),
         ContextPrecision(llm=ragas_llm),
     )
 
 
-def make_evaluator(metrics: tuple[Any, Any, Any, Any]):
-    faithfulness, answer_correctness, context_recall, context_precision = metrics
+def make_evaluator(metrics: tuple[Any, Any]):
+    context_recall, context_precision = metrics
 
     async def evaluate(
         *,
@@ -147,23 +150,34 @@ def make_evaluator(metrics: tuple[Any, Any, Any, Any]):
         response = output["answer"]
         contexts = output["retrieved_contexts"]
         reference = expected_output["answer"]
+        try:
+            judge_result = judge_response(
+                question=question,
+                answer=response,
+                expected_answer=reference,
+                retrieved_contexts=contexts,
+            )
+        except RateLimitError as error:
+            RATE_LIMITED.set()
+            raise RuntimeError(
+                "LLM judging stopped because the judge provider rate-limited a request."
+            ) from error
+
+        evaluations = [
+            Evaluation(
+                name="faithfulness",
+                value=float(judge_result["faithfulness"]),
+                comment=str(judge_result["faithfulness_reason"]),
+                metadata={"judge_model": JUDGE_MODEL},
+            ),
+            Evaluation(
+                name="answer_correctness",
+                value=float(judge_result["accuracy"]),
+                comment=str(judge_result["accuracy_reason"]),
+                metadata={"judge_model": JUDGE_MODEL},
+            ),
+        ]
         scorers = (
-            (
-                "faithfulness",
-                lambda: faithfulness.ascore(
-                    user_input=question,
-                    response=response,
-                    retrieved_contexts=contexts,
-                ),
-            ),
-            (
-                "answer_correctness",
-                lambda: answer_correctness.ascore(
-                    user_input=question,
-                    response=response,
-                    reference=reference,
-                ),
-            ),
             (
                 "context_recall",
                 lambda: context_recall.ascore(
@@ -181,7 +195,6 @@ def make_evaluator(metrics: tuple[Any, Any, Any, Any]):
                 ),
             ),
         )
-        evaluations = []
         for name, scorer in scorers:
             try:
                 result = await scorer()

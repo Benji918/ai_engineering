@@ -24,7 +24,7 @@ if capture_setting.strip().lower() not in {
     "true",
     "yes",
     "0",
-    "false",
+    "false",        
     "no",
 }:
     raise ValueError(
@@ -215,30 +215,51 @@ def judge_response(
     question: str,
     answer: str,
     expected_answer: str,
-    retrieved_chunks: list[tuple[Document, float]],
+    retrieved_contexts: list[str],
 ) -> dict[str, float | str]:
-    contexts = [chunk.page_content for chunk, _ in retrieved_chunks]
+    contexts = retrieved_contexts
     judge_prompt = f"""
-Evaluate a medical-reference RAG answer using only the supplied evidence.
-Do not provide medical advice. Return one JSON object with:
-- "faithfulness": number from 0 to 1; fraction of answer claims supported by retrieved context.
-- "accuracy": number from 0 to 1; correctness and coverage compared with the reference answer.
-- "reason": brief explanation for both scores.
+Evaluate a medical-reference RAG answer. Do not provide medical advice. Return one
+JSON object with numeric scores from 0 to 1 and a brief explanation for each score:
+- "faithfulness": Judge only whether each factual claim in the generated answer is
+  supported by the retrieved context. Break the answer into atomic claims. Penalize
+  unsupported details, contradictions, and citations that do not support the claim.
+  Score the proportion and importance of claims supported; do not use the reference
+  answer as evidence for faithfulness.
+- "accuracy": Compare the generated answer with the question and reference answer.
+  Give credit for medically equivalent paraphrases and correct supported details.
+  Penalize factual errors, contradictions, and omissions of important reference facts.
+  The reference is a target, not a required exact wording or exhaustive list. Do not
+  reward details that conflict with the retrieved context.
+- "faithfulness_reason": Identify the main supported and unsupported claims, citing
+  short phrases from the retrieved context where possible.
+- "accuracy_reason": Explain correctness and coverage against the reference, noting
+  important omissions or errors.
 
 Question: {question}
 Reference answer: {expected_answer}
 Retrieved context: {json.dumps(contexts, ensure_ascii=False)}
 Generated answer: {answer}
 """
+    judge_input = (
+        {
+            "question": question,
+            "generated_answer": answer,
+            "reference_answer": expected_answer,
+            "retrieved_contexts": contexts,
+        }
+        if LANGFUSE_CAPTURE_QUERY_AND_RESPONSE
+        else {
+            "question_sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+            "generated_answer_captured": False,
+            "reference_answer_captured": False,
+            "retrieved_context_count": len(contexts),
+        }
+    )
     with langfuse.start_as_current_observation(
         as_type="evaluator",
         name="rag-llm-judge",
-        input={
-            "question": question,
-            "answer": answer,
-            "expected_answer": expected_answer,
-            "retrieved_contexts": contexts,
-        },
+            input=judge_input,
     ) as evaluator:
         response = get_llm_client().chat.completions.create(
             model=JUDGE_MODEL,
@@ -266,8 +287,9 @@ Generated answer: {answer}
                 or not 0 <= value <= 1
             ):
                 raise ValueError(f"Judge returned an invalid {metric} score.")
-        if not isinstance(result.get("reason"), str):
-            raise ValueError("Judge response must include a textual reason.")
+        for reason in ("faithfulness_reason", "accuracy_reason"):
+            if not isinstance(result.get(reason), str) or not result[reason].strip():
+                raise ValueError(f"Judge response must include {reason}.")
         evaluator.update(output=result)
     return result
 
