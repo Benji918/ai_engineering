@@ -113,12 +113,15 @@ def create_dataset(items: list[dict[str, Any]]) -> None:
 
 def create_metrics() -> tuple[Any, Any]:
     api_key = os.getenv("GROQ_API_KEY")
+    alibaba_api_key = os.getenv("ALIBABA_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is required to run the RAG experiment.")
 
     judge_client = AsyncOpenAI(
-        api_key=api_key,
-        base_url="https://api.groq.com/openai/v1",
+        # api_key=api_key,
+        # base_url="https://api.groq.com/openai/v1",
+        api_key=alibaba_api_key,
+        base_url="https://ws-l8wcqnu61g33xnkv.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
     )
     ragas_llm = llm_factory(
         JUDGE_MODEL,

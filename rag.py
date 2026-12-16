@@ -16,8 +16,8 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from openai import OpenAI
 
-ANSWER_MODEL = os.getenv("RAG_MODEL") or "qwen/qwen3.8-27b"
-JUDGE_MODEL = "qwen/qwen3.8-27b"
+ANSWER_MODEL = "qwen3.8-flash"
+JUDGE_MODEL = "qwen4-max"
 capture_setting = os.getenv("LANGFUSE_CAPTURE_QUERY_AND_RESPONSE", "false")
 if capture_setting.strip().lower() not in {
     "1",
@@ -54,11 +54,12 @@ vectorstore = Chroma(
 @lru_cache(maxsize=1)
 def get_llm_client() -> OpenAI:
     api_key = os.getenv("GROQ_API_KEY")
+    alibaba_api_key = os.getenv("ALIBABA_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is required to call the RAG models.")
     return OpenAI(
-        api_key=api_key,
-        base_url="https://api.groq.com/openai/v1",
+        api_key=alibaba_api_key,
+        base_url="https://ws-l8wcqnu61g33xnkv.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
     )
 
 
